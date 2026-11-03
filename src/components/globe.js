@@ -1,5 +1,5 @@
 // 3D engine: globe.gl Earth + ONE THREE.Points object (custom ShaderMaterial) for every satellite.
-// The date filter, the highlight and the dimming run in the vertex shader, so dragging the slider
+// The date and attribute filters run in the vertex shader, so dragging the slider
 // only updates two uniforms – no geometry or buffers are rebuilt.
 import Globe from "globe.gl";
 import * as THREE from "three";
@@ -10,47 +10,40 @@ const VERT = /* glsl */ `
   attribute vec3 aColor;
   attribute float aLaunch;
   attribute float aDecay;
-  attribute float aHL;
+  attribute float aMatch;
+  attribute float aInactive;
   uniform float uStart;
   uniform float uEnd;
-  uniform float uHLOn;      // 1 when a country/operator highlight is active
+  uniform float uScope;     // 0 in orbit, 1 all launched, 2 inactive
+  uniform float uFilterOn;  // 1 when a country/operator/purpose filter is active
   uniform float uSize;
   uniform float uScale;
   uniform float uPixelRatio;
-  uniform float uPulse;
   varying vec3 vColor;
-  varying float vAlpha;
-  varying float vGlow;
   void main() {
-    bool shown = aLaunch >= uStart && aLaunch <= uEnd && aDecay > uEnd;
+    bool inScope = uScope < 0.5 ? aDecay > uEnd : uScope < 1.5 || aInactive > 0.5;
+    bool shown = aLaunch >= uStart && aLaunch <= uEnd && inScope && (uFilterOn < 0.5 || aMatch > 0.5);
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
-    float hl = uHLOn > 0.5 ? aHL : 0.0;
-    float dim = uHLOn > 0.5 ? (aHL > 0.5 ? 1.0 : 0.15) : 1.0;
-    float size = uSize * (1.0 + 1.6 * hl) * (1.0 + 0.25 * hl * uPulse);
     // perspective attenuation, clamped so far dots stay visible and near dots don't blob
-    float px = clamp(size * uScale / -mv.z, 1.4, 14.0) * uPixelRatio;
+    float px = clamp(uScale / -mv.z, 1.4, 14.0) * uSize * uPixelRatio;
     gl_PointSize = shown ? px : 0.0;
     if (!shown) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // clip away
-    vColor = aColor * (1.0 + 0.6 * hl);
-    vAlpha = dim;
-    vGlow = hl;
+    vColor = aColor;
   }`;
 
 const FRAG = /* glsl */ `
   varying vec3 vColor;
-  varying float vAlpha;
-  varying float vGlow;
   void main() {
     vec2 c = gl_PointCoord - 0.5;
     float d = length(c);
     if (d > 0.5) discard;
     float core = smoothstep(0.5, 0.15, d);
-    float halo = vGlow * smoothstep(0.5, 0.0, d) * 0.6;
-    gl_FragColor = vec4(vColor, (core * 0.95 + halo) * vAlpha);
+    gl_FragColor = vec4(vColor, core * 0.95);
   }`;
 
 // Earth: day/night blend around a fixed sun direction (subsolar point at the snapshot time).
+// With the flashlight on, the light follows the camera and the night side is never shown.
 const EARTH_VERT = /* glsl */ `
   varying vec3 vNormalW; varying vec2 vUv;
   void main() {
@@ -58,11 +51,11 @@ const EARTH_VERT = /* glsl */ `
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`;
 const EARTH_FRAG = /* glsl */ `
-  uniform sampler2D dayTex; uniform sampler2D nightTex; uniform vec3 sunDir;
+  uniform sampler2D dayTex; uniform sampler2D nightTex; uniform vec3 sunDir; uniform float flashlight;
   varying vec3 vNormalW; varying vec2 vUv;
   void main() {
     float ndl = dot(normalize(vNormalW), normalize(sunDir));
-    float t = smoothstep(-0.15, 0.2, ndl);
+    float t = max(smoothstep(-0.15, 0.2, ndl), flashlight);
     vec3 day = texture2D(dayTex, vUv).rgb * (0.55 + 0.6 * max(ndl, 0.0));
     vec3 night = texture2D(nightTex, vUv).rgb * 1.25;
     gl_FragColor = vec4(mix(night, day, t), 1.0);
@@ -86,7 +79,7 @@ function sunDirection(date) {
   return new THREE.Vector3(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta));
 }
 
-export function createGlobe(container, {positions, colors, launch, decay, textures, snapshot}) {
+export function createGlobe(container, {positions, colors, launch, decay, inactive, textures, snapshot}) {
   const n = launch.length;
   const globe = new Globe(container, {animateIn: false})
     .backgroundColor("rgba(0,0,0,0)")
@@ -98,8 +91,9 @@ export function createGlobe(container, {positions, colors, launch, decay, textur
   const loader = new THREE.TextureLoader();
   const dayTex = loader.load(textures.day), nightTex = loader.load(textures.night);
   for (const t of [dayTex, nightTex]) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
+  const sun = sunDirection(snapshot);
   const earthMat = new THREE.ShaderMaterial({
-    uniforms: {dayTex: {value: dayTex}, nightTex: {value: nightTex}, sunDir: {value: sunDirection(snapshot)}},
+    uniforms: {dayTex: {value: dayTex}, nightTex: {value: nightTex}, sunDir: {value: sun.clone()}, flashlight: {value: 0}},
     vertexShader: EARTH_VERT, fragmentShader: EARTH_FRAG
   });
   globe.globeMaterial(earthMat);
@@ -110,17 +104,18 @@ export function createGlobe(container, {positions, colors, launch, decay, textur
   posAttr.setUsage(THREE.DynamicDrawUsage);
   for (let i = 0; i < n * 3; i++) posAttr.array[i] = positions[i] * GLOBE_R;
   const colAttr = new THREE.BufferAttribute(new Float32Array(colors), 3);
-  const hlAttr = new THREE.BufferAttribute(new Float32Array(n), 1);
+  const matchAttr = new THREE.BufferAttribute(new Float32Array(n), 1);
   geom.setAttribute("position", posAttr);
   geom.setAttribute("aColor", colAttr);
   geom.setAttribute("aLaunch", new THREE.BufferAttribute(Float32Array.from(launch), 1));
   geom.setAttribute("aDecay", new THREE.BufferAttribute(Float32Array.from(decay), 1));
-  geom.setAttribute("aHL", hlAttr);
+  geom.setAttribute("aMatch", matchAttr);
+  geom.setAttribute("aInactive", new THREE.BufferAttribute(inactive, 1));
   geom.boundingSphere = new THREE.Sphere(new THREE.Vector3(), GLOBE_R * 3); // never frustum-culled
 
   const uniforms = {
-    uStart: {value: 0}, uEnd: {value: 1e9}, uHLOn: {value: 0}, uSize: {value: 1.0},
-    uScale: {value: 160}, uPixelRatio: {value: Math.min(devicePixelRatio, 2)}, uPulse: {value: 0}
+    uStart: {value: 0}, uEnd: {value: 1e9}, uScope: {value: 0}, uFilterOn: {value: 0}, uSize: {value: 1.0},
+    uScale: {value: 160}, uPixelRatio: {value: Math.min(devicePixelRatio, 2)}
   };
   const mat = new THREE.ShaderMaterial({
     uniforms, vertexShader: VERT, fragmentShader: FRAG,
@@ -138,22 +133,27 @@ export function createGlobe(container, {positions, colors, launch, decay, textur
   controls.maxDistance = 900;
   globe.pointOfView({lat: 20, lng: 10, altitude: 2.4}, 0);
 
-  // pulse highlighted dots gently; keep point size tied to viewport height
-  const clock = performance.now();
   const renderer = globe.renderer();
-  const tick = () => { uniforms.uPulse.value = 0.5 + 0.5 * Math.sin((performance.now() - clock) / 350); raf = requestAnimationFrame(tick); };
-  let raf = requestAnimationFrame(tick);
+  const earthUniforms = earthMat.uniforms;
+  const aimFlashlight = () => earthUniforms.sunDir.value.copy(globe.camera().position).normalize();
 
   // ---------------------------------------------------------------- API
   const api = {
     globe, points, uniforms, controls,
     setRange(start, end) { uniforms.uStart.value = start; uniforms.uEnd.value = end; },
-    setHighlight(flags) { // Uint8Array|null
-      if (!flags) { uniforms.uHLOn.value = 0; return; }
-      const a = hlAttr.array;
-      for (let i = 0; i < n; i++) a[i] = flags[i];
-      hlAttr.needsUpdate = true;
-      uniforms.uHLOn.value = 1;
+    setScope(index) { uniforms.uScope.value = index; },
+    setDotSize(size) { uniforms.uSize.value = size; },
+    setFilter(match) { // Uint8Array|null
+      if (!match) { uniforms.uFilterOn.value = 0; return; }
+      matchAttr.array.set(match);
+      matchAttr.needsUpdate = true;
+      uniforms.uFilterOn.value = 1;
+    },
+    setFlashlight(on) {
+      earthUniforms.flashlight.value = on ? 1 : 0;
+      controls.removeEventListener("change", aimFlashlight);
+      if (on) { controls.addEventListener("change", aimFlashlight); aimFlashlight(); }
+      else earthUniforms.sunDir.value.copy(sun);
     },
     setColors(arr) { colAttr.array.set(arr); colAttr.needsUpdate = true; },
     setPositions(arr) { // arr in Earth radii, length 3n
@@ -201,7 +201,7 @@ export function createGlobe(container, {positions, colors, launch, decay, textur
       return best;
     },
     dispose() {
-      cancelAnimationFrame(raf);
+      controls.removeEventListener("change", aimFlashlight);
       geom.dispose(); mat.dispose(); earthMat.dispose();
       globe._destructor?.();
       renderer.dispose();

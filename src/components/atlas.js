@@ -1,4 +1,4 @@
-// Globe page: wires data -> 3D engine -> controls (date range, highlight, colour mode, tooltip, live motion).
+// Globe page: wires data -> 3D engine -> controls (date range, filters, flashlight, colour mode, tooltip, live motion).
 import {createGlobe} from "./globe.js";
 import {h, rangeSlider, combobox} from "./controls.js";
 import {makeColors, colorModes, hexToRgb} from "./colors.js";
@@ -37,8 +37,8 @@ export function createAtlas({meta, table, textures, loadGp}) {
 
   // ---- state
   const maxDay = meta.snapshot_day;
-  const st = {start: 0, end: maxDay, country: null, operator: null, mode: "purpose", live: false, playing: false};
-  let flags = null; // Uint8Array(n) when a highlight is active
+  const st = {start: 0, end: maxDay, country: null, operator: null, purpose: null, scope: "orbit", mode: "purpose", live: false, playing: false};
+  let match = null; // Uint8Array(n) when a filter is active
 
   // ---- DOM
   const stage = h("div", {class: "stage"});
@@ -54,38 +54,65 @@ export function createAtlas({meta, table, textures, loadGp}) {
   const resetBtn = h("button", {class: "btn", type: "button"}, "Reset");
 
   const tally = (key) => { const m = new Map(); for (let i = 0; i < n; i++) m.set(S[key][i], (m.get(S[key][i]) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
-  const countryBox = combobox({placeholder: "Country", allLabel: "All countries",
-    options: tally("country").map(([value, count]) => ({value, count})), onChange: (v) => { st.country = v; recomputeHighlight(); }});
-  const operatorBox = combobox({placeholder: "Company / operator", allLabel: "All companies / operators",
-    options: tally("operator").map(([value, count]) => ({value, count})), onChange: (v) => { st.operator = v; recomputeHighlight(); }});
+  const FILTERS = ["country", "operator", "purpose"];
+  const filterBox = (key, label) => {
+    const values = tally(key).map(([value]) => value);
+    // each option's count is what the counter would show if it were selected
+    const options = () => {
+      const others = FILTERS.filter((k) => k !== key && st[k]);
+      const counts = new Map(values.map((v) => [v, 0]));
+      for (let i = 0; i < n; i++)
+        if (isVisible(i) && others.every((k) => S[k][i] === st[k])) counts.set(S[key][i], counts.get(S[key][i]) + 1);
+      return Array.from(counts, ([value, count]) => ({value, count})).sort((a, b) => b.count - a.count);
+    };
+    const box = combobox({placeholder: label, allLabel: "Any", options, onChange: (v) => { st[key] = v; recomputeFilter(); }});
+    return {...box, field: h("div", {class: "field"}, h("span", {}, label), box.el)};
+  };
+  const countryBox = filterBox("country", "Country");
+  const operatorBox = filterBox("operator", "Company / operator");
+  const purposeBox = filterBox("purpose", "Purpose");
 
   const modeBtns = Object.entries(modes).map(([key, m]) =>
-    h("button", {type: "button", "aria-pressed": key === st.mode, onClick: () => setMode(key)}, m.label));
+    h("button", {type: "button", "aria-pressed": String(key === st.mode), onClick: () => setMode(key)}, m.label));
   const modeSeg = h("div", {class: "seg", role: "group", "aria-label": "Colour dots by"}, modeBtns);
+
+  const scopes = {orbit: "In orbit", launched: "All launched", inactive: "Inactive"};
+  const scopeBtns = Object.entries(scopes).map(([key, label]) =>
+    h("button", {type: "button", "aria-pressed": String(key === st.scope), onClick: () => setScope(key)}, label));
+  const scopeSeg = h("div", {class: "seg", role: "group", "aria-label": "Satellites to show"}, scopeBtns);
 
   const liveInput = h("input", {type: "checkbox"});
   const liveLabel = h("label", {class: "toggle", title: "Animate satellites with current orbital elements (SGP4 in the browser)"}, liveInput, "Live motion");
   const liveClock = h("div", {class: "note", style: "font-size:12px;color:var(--muted)"});
-  const speedSel = h("select", {"aria-label": "Simulation speed"}, ...[[10, "10×"], [60, "60×"], [300, "300×"]].map(([v, t]) => h("option", {value: v, selected: v === 60}, t)));
+  const speedSel = h("select", {"aria-label": "Simulation speed"}, ...[[1, "1×"], [10, "10×"], [60, "60×"], [300, "300×"]].map(([v, t]) => h("option", {value: v, selected: v === 1}, t)));
   const rotInput = h("input", {type: "checkbox", checked: true});
   const rotLabel = h("label", {class: "toggle"}, rotInput, "Auto-rotate");
 
+  const sizeInput = h("input", {type: "range", min: 1, max: 6, step: 0.1, value: 1, "aria-label": "Dot size"});
+  const sizeLabel = h("span", {class: "size-value"}, "1×");
+
+  const flashBtn = h("button", {class: "panel flash", type: "button", "aria-pressed": "false",
+    title: "Flashlight: light up the side of the Earth you are looking at", "aria-label": "Flashlight",
+    html: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>`});
+
   const controls = h("div", {class: "panel controls"},
     counter,
+    h("div", {}, h("h3", {}, "Show"), scopeSeg),
     h("div", {}, h("h3", {}, "Launch window"), slider.el, labels,
       h("div", {class: "row", style: "margin-top:8px"}, playBtn, resetBtn)),
-    h("div", {}, h("h3", {}, "Highlight"),
-      h("div", {style: "display:flex;flex-direction:column;gap:8px"}, countryBox.el, operatorBox.el)),
+    h("div", {}, h("h3", {}, "Filter"),
+      h("div", {style: "display:flex;flex-direction:column;gap:8px"}, countryBox.field, operatorBox.field, purposeBox.field)),
     h("div", {}, h("h3", {}, "Colour by"), modeSeg),
+    h("div", {}, h("h3", {}, "Dot size"), h("div", {class: "size"}, sizeInput, sizeLabel)),
     h("div", {class: "row"}, rotLabel, liveLabel, speedSel),
     liveClock);
 
-  const root = h("div", {class: "atlas"}, stage, controls, legend, tooltip, hint, loading);
+  const root = h("div", {class: "atlas"}, stage, controls, flashBtn, legend, tooltip, hint, loading);
 
   // ---- 3D
   let g = null, raf = 0, disposed = false;
   function mount() {
-    g = createGlobe(stage, {positions, colors: colorsFor(st.mode), launch, decay, textures, snapshot: new Date(meta.snapshot_time)});
+    g = createGlobe(stage, {positions, colors: colorsFor(st.mode), launch, decay, inactive: Float32Array.from(S.status, (s) => (s === "inactive" ? 1 : 0)), textures, snapshot: new Date(meta.snapshot_time)});
     const resize = () => g.resize(root.clientWidth, root.clientHeight);
     resize();
     const ro = new ResizeObserver(resize); ro.observe(root);
@@ -97,32 +124,42 @@ export function createAtlas({meta, table, textures, loadGp}) {
   const cleanup = [];
 
   // ---- derived values
-  const isVisible = (i) => launch[i] >= st.start && launch[i] <= st.end && decay[i] > st.end;
-  const isShown = (i) => isVisible(i) && (!flags || flags[i] === 1);
+  const inScope = {orbit: (i) => decay[i] > st.end, launched: () => true, inactive: (i) => S.status[i] === "inactive"};
+  const isVisible = (i) => launch[i] >= st.start && launch[i] <= st.end && inScope[st.scope](i);
+  const isShown = (i) => isVisible(i) && (!match || match[i] === 1);
 
   function update() {
     g?.setRange(st.start, st.end);
-    let vis = 0, hl = 0;
-    for (let i = 0; i < n; i++) if (isVisible(i)) { vis++; if (flags && flags[i]) hl++; }
+    let vis = 0;
+    for (let i = 0; i < n; i++) if (isShown(i)) vis++;
     const full = st.start === 0;
     counter.replaceChildren(
       h("div", {}, fmtInt(vis)),
-      h("small", {}, full
-        ? `satellites in orbit on ${isoDate(st.end)}`
-        : `launched ${isoDate(st.start)} → ${isoDate(st.end)} and still in orbit on ${isoDate(st.end)}`),
-      ...(flags ? [h("small", {class: "hl"}, `${fmtInt(hl)} highlighted`)] : []));
+      h("small", {}, st.scope === "inactive"
+        ? full ? `inactive in orbit, launched by ${isoDate(st.end)}` : `inactive in orbit, launched ${isoDate(st.start)} → ${isoDate(st.end)}`
+        : st.scope === "launched"
+        ? full ? `satellites launched by ${isoDate(st.end)}` : `launched ${isoDate(st.start)} → ${isoDate(st.end)}`
+        : full ? `satellites in orbit on ${isoDate(st.end)}`
+        : `launched ${isoDate(st.start)} → ${isoDate(st.end)} and still in orbit on ${isoDate(st.end)}`));
     labels.replaceChildren(h("span", {}, "from ", h("b", {}, isoDate(st.start))), h("span", {}, "to ", h("b", {}, isoDate(st.end))));
     hideTip();
   }
 
-  function recomputeHighlight() {
-    if (!st.country && !st.operator) flags = null;
+  function recomputeFilter() {
+    const active = FILTERS.filter((key) => st[key]);
+    if (!active.length) match = null;
     else {
-      flags = new Uint8Array(n);
-      for (let i = 0; i < n; i++)
-        flags[i] = (!st.country || S.country[i] === st.country) && (!st.operator || S.operator[i] === st.operator) ? 1 : 0;
+      match = new Uint8Array(n);
+      for (let i = 0; i < n; i++) match[i] = active.every((key) => S[key][i] === st[key]) ? 1 : 0;
     }
-    g?.setHighlight(flags);
+    g?.setFilter(match);
+    update();
+  }
+
+  function setScope(key) {
+    st.scope = key;
+    scopeBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(Object.keys(scopes)[i] === key)));
+    g?.setScope(Object.keys(scopes).indexOf(key));
     update();
   }
 
@@ -158,12 +195,21 @@ export function createAtlas({meta, table, textures, loadGp}) {
     lastT = performance.now(); raf = requestAnimationFrame(playLoop);
   });
   resetBtn.addEventListener("click", () => {
-    stop(); slider.set(0, maxDay); countryBox.set(null); operatorBox.set(null);
-    st.country = st.operator = null; recomputeHighlight();
+    stop(); slider.set(0, maxDay); countryBox.set(null); operatorBox.set(null); purposeBox.set(null);
+    st.country = st.operator = st.purpose = null; recomputeFilter(); setScope("orbit");
   });
   rotInput.addEventListener("change", () => g?.setAutoRotate(rotInput.checked));
+  sizeInput.addEventListener("input", () => {
+    sizeLabel.textContent = `${sizeInput.value}×`;
+    g?.setDotSize(+sizeInput.value);
+  });
+  flashBtn.addEventListener("click", () => {
+    const on = flashBtn.getAttribute("aria-pressed") !== "true";
+    flashBtn.setAttribute("aria-pressed", String(on));
+    g?.setFlashlight(on);
+  });
 
-  // ---- tooltip (CPU picking: respects the date filter and highlight, ignores dots behind the Earth)
+  // ---- tooltip (CPU picking: respects the date and attribute filters, ignores dots behind the Earth)
   let pending = null, tipIdx = -1;
   function hideTip() { tooltip.style.display = "none"; tipIdx = -1; }
   function showTip(i, x, y) {
@@ -215,7 +261,7 @@ export function createAtlas({meta, table, textures, loadGp}) {
       let gp, sat;
       try { [gp, sat] = await Promise.all([loadGp(), import("satellite.js")]); }
       catch (e) { liveClock.textContent = "Orbital elements unavailable."; liveInput.checked = false; return; }
-      const index = new Map(S.id.map((id, i) => [Number(id), i]));
+      const index = new Map(Array.from(S.id, (id, i) => [Number(id), i]));
       const f = Object.fromEntries(gp.fields.map((k, j) => [k, j]));
       const items = [];
       for (const row of gp.rows) {
@@ -230,15 +276,15 @@ export function createAtlas({meta, table, textures, loadGp}) {
       liveClock.textContent = "No current orbital elements in this snapshot."; liveInput.checked = false; st.live = false; return;
     }
     liveClock.textContent = "";
-    const t0 = performance.now(), simT0 = new Date(meta.snapshot_time).getTime();
+    let last = performance.now(), simT = new Date(meta.snapshot_time).getTime();
     let busy = 0;
     const {sat, items} = live;
     const {k_scale: K, r_earth_km: Re} = meta.display;
     const step = () => {
       if (!st.live || disposed) return;
       const t = performance.now();
-      const speed = +speedSel.value;
-      const date = new Date(simT0 + (t - t0) * speed);
+      simT += (t - last) * +speedSel.value; last = t; // accumulated, so changing speed doesn't jump the clock
+      const date = new Date(simT);
       const gm = sat.gstime(date), cg = Math.cos(gm), sg = Math.sin(gm);
       const out = g.positionArray;
       for (const {i, rec: r} of items) {

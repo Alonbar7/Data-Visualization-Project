@@ -1,7 +1,7 @@
 {
- "snapshot_date": "2026-10-29",
- "snapshot_time": "2026-10-29T14:54:36+00:00",
- "snapshot_day": 25227,
+ "snapshot_date": "2026-11-01",
+ "snapshot_time": "2026-11-01T20:37:09+00:00",
+ "snapshot_day": 25230,
  "epoch": "1957-10-04",
  "no_decay_day": 99999,
  "sources": [
@@ -12,7 +12,7 @@
    "file": "satcat.csv",
    "license": "Public; space-track.org / CelesTrak data",
    "citation": "T.S. Kelso, CelesTrak SATCAT (celestrak.org/satcat).",
-   "retrieved": "2026-10-29"
+   "retrieved": "2026-11-01"
   },
   {
    "id": "gp",
@@ -21,7 +21,7 @@
    "file": "gp_active.json",
    "license": "Public",
    "citation": "T.S. Kelso, CelesTrak current GP element sets (celestrak.org/NORAD/elements).",
-   "retrieved": null
+   "retrieved": "2026-11-01"
   },
   {
    "id": "gcat",
@@ -30,7 +30,7 @@
    "file": "gcat_satcat.tsv",
    "license": "CC-BY 4.0",
    "citation": "Data from GCAT (J. McDowell, planet4589.org/space/gcat).",
-   "retrieved": "2026-10-29"
+   "retrieved": "2026-11-01"
   },
   {
    "id": "ucs",
@@ -39,7 +39,7 @@
    "file": "ucs.xlsx",
    "license": "Union of Concerned Scientists, free for non-commercial use with attribution",
    "citation": "Union of Concerned Scientists, UCS Satellite Database, current through 1 May 2023.",
-   "retrieved": "2026-10-29"
+   "retrieved": "2026-11-01"
   }
  ],
  "ucs_frozen": "2023-05-01",
@@ -48,33 +48,33 @@
   "r_earth_km": 6378.137
  },
  "totals": {
-  "payloads": 27908,
-  "in_orbit": 20246,
-  "active": 17347,
+  "payloads": 27937,
+  "in_orbit": 20270,
+  "active": 17372,
   "countries": 103,
   "organizations": 26,
-  "sgp4_positions": 0,
-  "gp_available": false
+  "sgp4_positions": 16841,
+  "gp_available": true
  },
  "coverage": {
   "all": {
-   "n": 27908,
+   "n": 27937,
    "operator_known_pct": 95.2,
    "purpose_known_pct": 98.0
   },
   "in_orbit": {
-   "n": 20246,
-   "operator_known_pct": 96.7,
+   "n": 20270,
+   "operator_known_pct": 96.8,
    "purpose_known_pct": 98.2
   },
   "launched_2023_plus": {
-   "n": 13720,
+   "n": 13749,
    "operator_known_pct": 95.7,
-   "purpose_known_pct": 96.8
+   "purpose_known_pct": 96.9
   },
   "in_orbit_launched_2023_plus": {
-   "n": 12810,
-   "operator_known_pct": 96.3,
+   "n": 12836,
+   "operator_known_pct": 96.4,
    "purpose_known_pct": 97.4
   }
  },

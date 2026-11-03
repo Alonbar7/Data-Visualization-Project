@@ -6,8 +6,7 @@ toc: false
 # Statistics
 
 ```js
-import {yearlyChart, donut} from "./components/charts.js";
-import {fmtInt, fmtPct} from "./components/format.js";
+import {yearlyChart, donut, deadChart, survivalChart} from "./components/charts.js";
 import {makeColors} from "./components/colors.js";
 
 const meta = await FileAttachment("data/meta.json").json();
@@ -17,17 +16,10 @@ const yearly = Array.from(await FileAttachment("data/yearly.parquet").parquet(),
   launched: d.launched, in_orbit: d.in_orbit_end_of_year}));
 const breakdowns = Array.from(await FileAttachment("data/breakdowns.parquet").parquet(), (d) => ({
   dimension: d.dimension, name: d.name, in_orbit: Number(d.in_orbit), all_time: Number(d.all_time)}));
-```
-
-```js
-const inOrbitOps = breakdowns.filter((d) => d.dimension === "operator" && d.name !== "Unknown").sort((a, b) => b.in_orbit - a.in_orbit);
-const top = inOrbitOps[0];
-display(html`<div class="stat-row">
-  <div class="stat"><div class="v">${fmtInt(meta.totals.payloads)}</div><div class="l">satellites launched since 1957 (Earth orbit)</div></div>
-  <div class="stat"><div class="v">${fmtInt(meta.totals.in_orbit)}</div><div class="l">in orbit on ${meta.snapshot_date}</div></div>
-  <div class="stat"><div class="v">${fmtPct(top.in_orbit / meta.totals.in_orbit, 0)}</div><div class="l">of them belong to ${top.name}, the largest operator</div></div>
-  <div class="stat"><div class="v">${meta.totals.countries}</div><div class="l">countries have owned a satellite (+ ${meta.totals.organizations} international organisations)</div></div>
-</div>`);
+const sats = Array.from(await FileAttachment("data/satellites.parquet").parquet(), (d) => ({
+  country: d.country, operator: d.operator, purpose: d.purpose, orbit_class: d.orbit_class, status: d.status,
+  alt: d.perigee_km == null ? null : (d.perigee_km + d.apogee_km) / 2, launchYear: +d.launch_date.slice(0, 4),
+  launchDay: d.launch_day, decayDay: d.decay_day, decayed: d.decay_day !== meta.no_decay_day}));
 ```
 
 <div class="chart-card">
@@ -81,6 +73,40 @@ display(donut({
   colorOf: (n) => paletteFor[n] ?? paletteFor.Other ?? "#6b7280",
   topN: pieN, label: `${scope === "in_orbit" ? "In orbit today" : "All-time"} by ${dim}`
 }));
+```
+
+</div>
+
+<div class="chart-card">
+
+## Where the dead satellites are
+
+<p class="note">Satellites in orbit today by altitude: inactive ones to the left of the centre line, working ones to the right. The column on the right is the share of each band that is inactive. Dead satellites gather just above the geostationary belt (GEO), where old ones are moved at the end of their life to free their slot. SpaceX is hidden by default; its 11,000+ active Starlinks at 400–600 km would shrink everything else to slivers. Hover a bar for its count.</p>
+
+```js
+const deadColorBy = view(Inputs.radio(new Map([["Purpose", "purpose"], ["Country", "country"]]), {value: "purpose", label: "Color by"}));
+const deadHideSpaceX = view(Inputs.toggle({label: "Hide SpaceX", value: true}));
+```
+
+```js
+display(deadChart({sats, colorBy: deadColorBy, hideSpaceX: deadHideSpaceX, palette: meta.palettes[deadColorBy], width}));
+```
+
+</div>
+
+<div class="chart-card">
+
+## How long satellites stay up
+
+<p class="note">The share of satellites still in orbit a given number of years after launch. This measures staying up, not working: dead satellites count as long as they have not come down. Satellites still in orbit are handled as survival analysis (Kaplan-Meier), so recent launches do not skew the curves, and a line stops once fewer than 30 satellites remain to measure. Groups under 100 satellites are left out.</p>
+
+```js
+const survivalBy = view(Inputs.radio(new Map([["Launch era", "era"], ["Purpose", "purpose"], ["Orbit class", "orbit_class"]]), {value: "era", label: "Compare by"}));
+const survivalHideSpaceX = view(Inputs.toggle({label: "Hide SpaceX"}));
+```
+
+```js
+display(survivalChart({sats, groupBy: survivalBy, hideSpaceX: survivalHideSpaceX, palettes: meta.palettes, snapshotDay: meta.snapshot_day, width}));
 ```
 
 </div>

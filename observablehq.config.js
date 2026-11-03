@@ -16,16 +16,15 @@ export default {
     <a class="brand" href="./"><span class="brand-dot"></span>Orbit Atlas</a>
     <a data-nav="globe" href="./">Globe</a>
     <a data-nav="stats" href="stats">Statistics</a>
-    <a data-nav="about" href="about">About</a>
   </nav>`,
   head: `<meta name="theme-color" content="#000000">
   <script type="module">
     // mark the current page in the top navigation
     addEventListener("DOMContentLoaded", () => {
       const p = location.pathname.replace(/\\/$/, "").split("/").pop();
-      const key = p === "stats" || p === "about" ? p : "globe";
+      const key = p === "stats" ? p : "globe";
       document.querySelector(\`.topnav [data-nav="\${key}"]\`)?.setAttribute("aria-current", "page");
     });
   </script>`,
-  footer: `Data from GCAT (J. McDowell, planet4589.org/space/gcat) · CelesTrak · UCS Satellite Database`
+  footer: false
 };

@@ -12,7 +12,7 @@
   --panel: rgba(8, 14, 26, 0.72);
   --panel-border: rgba(120, 190, 255, 0.18);
   --muted: #8ea2bd;
-  --header-h: 48px;
+  --header-h: 64px;
   --observablehq-max-width: 1280px;
 }
 
@@ -65,12 +65,11 @@ h1 { font-weight: 700; }
 h2 { border-bottom: 1px solid var(--panel-border); padding-bottom: 0.3rem; }
 a { color: var(--accent); }
 a:hover { color: var(--warm); }
-#observablehq-footer { color: var(--muted); }
 
 /* ---------- top navigation ---------- */
 #observablehq-header {
   position: fixed; top: 0; left: 0; right: 0; margin: 0; height: var(--header-h); box-sizing: border-box;
-  padding: 0 1.5rem; align-items: center;
+  display: flex; padding: 0 1.5rem; align-items: center;
   background: rgba(0, 0, 0, 0.78);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--panel-border);
@@ -106,7 +105,6 @@ button.btn:hover, .seg button:hover { border-color: var(--accent); }
 #observablehq-header ~ #observablehq-main { margin-top: calc(var(--header-h) + 1.5rem); }
 #observablehq-main:has(.atlas) { max-width: none; margin: 0; padding: 0; width: 100%; }
 #observablehq-header ~ #observablehq-main:has(.atlas) { margin-top: var(--header-h); }
-#observablehq-main:has(.atlas) ~ #observablehq-footer { margin-top: 1.5rem; padding: 0 1.5rem; }
 .atlas { position: relative; width: 100%; height: calc(100vh - var(--header-h)); min-height: 520px; overflow: hidden; }
 .atlas .stage { position: absolute; inset: 0; }
 .atlas .stage canvas { outline: none; }
@@ -116,11 +114,24 @@ button.btn:hover, .seg button:hover { border-color: var(--accent); }
   padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; z-index: 5;
   max-height: calc(100% - 28px); overflow: auto;
 }
+/* stretch the panel while a dropdown is open so the list isn't clipped by it */
+.atlas .controls:has(.combo ul:not([hidden])) { bottom: 14px; }
 .atlas .counter { font-size: 28px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .atlas .counter small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
-.atlas .counter small.hl { color: var(--warm); font-size: 15px; font-weight: 600; margin-top: 6px; }
 .atlas .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.atlas label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.atlas .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+
+.atlas .size { display: flex; align-items: center; gap: 10px; }
+.atlas .size input { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); }
+.atlas .size-value { width: 2.2em; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* flashlight toggle */
+.atlas .flash {
+  position: absolute; top: 14px; right: 14px; width: 42px; height: 42px; padding: 0; z-index: 5;
+  display: grid; place-items: center; color: var(--muted); cursor: pointer;
+}
+.atlas .flash:hover { color: #fff; border-color: var(--accent); }
+.atlas .flash[aria-pressed="true"] { color: #001018; background: var(--warm); border-color: var(--warm); box-shadow: 0 0 16px var(--warm); }
 
 /* dual-handle range slider */
 .range { position: relative; height: 34px; }
@@ -183,16 +194,11 @@ button.btn:hover, .seg button:hover { border-color: var(--accent); }
 @media (max-width: 760px) {
   .atlas .controls { width: auto; right: 14px; max-height: 46%; }
   .atlas .legend { display: none; }
+  .atlas .flash { top: auto; bottom: 14px; }
   .atlas .counter { font-size: 22px; }
 }
 
-/* ---------- stats / about pages ---------- */
-.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 1.2rem 0 1.5rem; }
-.stat { padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--panel-border); }
-.stat .v { font-size: 30px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.stat .l { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.stat:nth-child(odd) .v { color: var(--accent); }
-.stat:nth-child(2) .v { color: var(--warm); }
+/* ---------- stats page ---------- */
 .chart-card { padding: 16px 18px; margin: 1rem 0 2rem; border-radius: 14px; background: var(--panel); border: 1px solid var(--panel-border); }
 .chart-card h2 { margin-top: 0; border: 0; }
 .chart-card .note { color: var(--muted); font-size: 13px; margin: 0.2rem 0 0.8rem; }
@@ -206,14 +212,10 @@ button.btn:hover, .seg button:hover { border-color: var(--accent); }
 .chart-legend button:hover { background: rgba(255, 255, 255, 0.08); }
 .chart-legend .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .chart-legend button.off { opacity: 0.3; }
+.chart-legend .legend-entry { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 2px 4px; }
 .donut-wrap { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
 .donut-wrap svg { overflow: visible; }
 .donut-center { font-variant-numeric: tabular-nums; }
-.about-body { max-width: 760px; }
-.about-body table { width: 100%; font-size: 14px; }
-.about-body code { background: rgba(255, 255, 255, 0.08); border-radius: 4px; padding: 0 4px; }
-.cov-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; min-width: 140px; }
-.cov-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--warm)); }
 
 /* page padding (Framework's own inset assumed the default body margin) */
 #observablehq-center { margin: 0; padding: 0 1.5rem; }

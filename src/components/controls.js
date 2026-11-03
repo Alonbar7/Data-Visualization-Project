@@ -43,18 +43,18 @@ export function rangeSlider({min, max, start, end, onInput}) {
   };
 }
 
-/** Searchable single-select dropdown. options: [{value, label?, count?}]; value null = "All". */
+/** Searchable single-select dropdown. options(): [{value, label?, count?}], read on each open; value null = "All". */
 export function combobox({placeholder, allLabel, options, onChange}) {
   const input = h("input", {type: "text", placeholder: allLabel, autocomplete: "off", spellcheck: "false", "aria-label": placeholder});
   const clear = h("button", {class: "clear", type: "button", title: "Show all", hidden: true}, "×");
   const list = h("ul", {role: "listbox", hidden: true});
   const el = h("div", {class: "combo"}, input, clear, list);
-  let current = null, open = false, active = 0, shown = [];
+  let current = null, open = false, active = 0, shown = [], items = [];
 
   function render() {
     const q = input.value.trim().toLowerCase();
     const filtered = q && q !== (current ?? "").toLowerCase()
-      ? options.filter((o) => o.value.toLowerCase().includes(q)) : options;
+      ? items.filter((o) => o.value.toLowerCase().includes(q)) : items;
     shown = [{value: null, label: allLabel}, ...filtered.slice(0, 120)];
     active = Math.min(active, shown.length - 1);
     list.replaceChildren(...shown.map((o, i) => h("li", {role: "option", "aria-selected": i === active ? "true" : "false",
@@ -67,7 +67,7 @@ export function combobox({placeholder, allLabel, options, onChange}) {
     input.blur();
     if (!silent) onChange(v);
   }
-  input.addEventListener("focus", () => { open = true; input.select(); render(); });
+  input.addEventListener("focus", () => { open = true; items = options(); input.select(); render(); });
   input.addEventListener("blur", () => { open = false; list.hidden = true; input.value = current ?? ""; });
   input.addEventListener("input", () => { open = true; active = 1; render(); });
   input.addEventListener("keydown", (e) => {
